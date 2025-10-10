@@ -1,6 +1,7 @@
 # Fișiere specifice aplicației
 /uploads/
 /processed/
+/processed_docx/
 __pycache__/
 *.pyc
 
