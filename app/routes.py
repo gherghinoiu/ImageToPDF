@@ -5,6 +5,8 @@ from app import app
 import pypdf
 import re
 import docx
+from .doc_generator_logic import *
+from datetime import datetime
 #from celery_worker import process_pdf_task # Importă sarcina Celery
 #from celery.result import AsyncResult
 #from celery_worker import celery
@@ -13,6 +15,62 @@ import docx
 def allowed_file(filename):
     return '.' in filename and \
            filename.rsplit('.', 1)[1].lower() in {'pdf'}
+
+@app.route('/doc-generator', methods=['GET', 'POST'])
+def doc_generator():
+    if request.method == 'POST':
+        url = request.form.get('url')
+        if not url:
+            flash('Te rugăm să introduci un URL valid.', 'danger')
+            return render_template('docGenerator.html')
+
+        # Create a unique filename for the document
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"generated_doc_{timestamp}.docx"
+        save_path = os.path.join(app.config['GENERATED_DOCS_FOLDER'], filename)
+
+        # Call the logic function to create the document
+        success = generate_document_from_url(url, save_path)
+        
+        if success:
+            return render_template('docGenerator.html', filename=filename)
+        else:
+            flash('A apărut o eroare la generarea documentului.', 'danger')
+            return render_template('docGenerator.html')
+
+    return render_template('docGenerator.html')
+
+
+@app.route('/download_generated/<filename>')
+def download_generated_doc(filename):
+    return send_from_directory(app.config['GENERATED_DOCS_FOLDER'], filename, as_attachment=True)@app.route('/doc-generator', methods=['GET', 'POST'])
+def doc_generator():
+    if request.method == 'POST':
+        url = request.form.get('url')
+        if not url:
+            flash('Te rugăm să introduci un URL valid.', 'danger')
+            return render_template('docGenerator.html')
+
+        # Create a unique filename for the document
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"generated_doc_{timestamp}.docx"
+        save_path = os.path.join(app.config['GENERATED_DOCS_FOLDER'], filename)
+
+        # Call the logic function to create the document
+        success = generate_document_from_url(url, save_path)
+        
+        if success:
+            return render_template('docGenerator.html', filename=filename)
+        else:
+            flash('A apărut o eroare la generarea documentului.', 'danger')
+            return render_template('docGenerator.html')
+
+    return render_template('docGenerator.html')
+
+
+@app.route('/download_generated/<filename>')
+def download_generated_doc(filename):
+    return send_from_directory(app.config['GENERATED_DOCS_FOLDER'], filename, as_attachment=True)
 
 @app.route('/', methods=['GET', 'POST'])
 def upload_file():

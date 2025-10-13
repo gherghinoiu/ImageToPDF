@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document Generator</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #333; max-width: 800px; margin: 40px auto; padding: 20px; }
+        .container { border: 1px solid #ddd; padding: 20px; border-radius: 8px; background: #f9f9f9; }
+        h1, h2 { border-bottom: 1px solid #eee; padding-bottom: 10px; }
+        .form-section { margin-bottom: 20px; }
+        textarea { width: 100%; min-height: 150px; padding: 10px; border-radius: 4px; border: 1px solid #ccc; }
+        input[type="file"] { border: 1px solid #ccc; padding: 10px; border-radius: 4px; }
+        input[type="submit"] { background: #007bff; color: white; padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; font-size: 16px; }
+        input[type="submit"]:hover { background: #0056b3; }
+        .error { color: #d9534f; background: #f2dede; border: 1px solid #ebccd1; padding: 10px; border-radius: 4px; margin-bottom: 20px; }
+        .or-separator { text-align: center; font-weight: bold; margin: 20px 0; }
+        .messages { list-style: none; padding: 0; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Automatic Document Generator</h1>
+        <p>Provide data using one of the methods below to generate your custom DOCX file.</p>
+
+        {% with messages = get_flashed_messages() %}
+          {% if messages %}
+            <ul class=messages>
+            {% for message in messages %}
+              <li class="error">{{ message }}</li>
+            {% endfor %}
+            </ul>
+          {% endif %}
+        {% endwith %}
+
+        <form action="/doc-generator" method="post" enctype="multipart/form-data">
+            <div class="form-section">
+                <h2>Option 1: Paste Excel Row Data</h2>
+                <p>Click on a row in your Excel file (Centralizare plați 2025), copy it (Ctrl+C), and paste it directly into the text box below.</p>
+                <textarea name="text_data" placeholder="Paste your single row of Excel data here..."></textarea>
+            </div>
+
+            <div class="or-separator">OR</div>
+
+            <div class="form-section">
+                <h2>Option 2: Upload Excel File</h2>
+                <p>Upload an Excel file (.xlsx) where Column A contains the keys and Column B contains the values.</p>
+                <input type="file" name="excel_file" accept=".xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+            </div>
+
+            <input type="submit" value="Generate Document">
+        </form>
+    </div>
+</body>
+</html>

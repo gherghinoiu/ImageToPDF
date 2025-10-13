@@ -5,7 +5,6 @@ import docx
 from app import app
 from celery import Celery
 
-
 # Configurează Celery
 celery = Celery(
     app.import_name,
