@@ -1,5 +1,7 @@
 # Fișiere specifice aplicației
 /uploads/
+/generated_docs/
+/mappings/
 /processed/
 /processed_docx/
 __pycache__/

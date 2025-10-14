@@ -77,7 +77,9 @@
                         {% if excel_columns and placeholders %}
                             <hr>
                             <h5 class="mb-3"><strong>Step 4: Match Placeholders to Columns</strong></h5>
-                            <p class="text-muted">The placeholders below are collected from all selected templates.</p>
+                            <p class="text-muted fst-italic">
+                                The placeholders below were found in your selected template(s). Ensure they follow the <code>{{placeholder_name}}</code> format.
+                            </p>
                             <div class="row">
                                 {% for placeholder in placeholders %}
                                 <div class="col-12">

@@ -2,47 +2,61 @@
 import os
 from io import BytesIO
 import zipfile
+from datetime import datetime
 from docxtpl import DocxTemplate, RichText
-from .mapping_logic import load_mapping
+
+# --- MODIFIED: We need the placeholder extraction function here now ---
+from .mapping_logic import load_mapping, get_placeholders_from_templates
 from .template_logic import get_template_path
 
 def _prepare_context(mapping_name, data_text):
     """Helper function to parse data and build the template context."""
-    # This function remains the same as the previous version.
     mapping_data = load_mapping(mapping_name)
     if not mapping_data:
         raise ValueError(f"Mapping '{mapping_name}' could not be found.")
 
-    placeholder_mappings = mapping_data.get('__mappings__')
-    excel_headers = mapping_data.get('__excel_headers__')
+    placeholder_mappings = mapping_data.get('__mappings__', {})
+    excel_headers = mapping_data.get('__excel_headers__', [])
+    template_files = mapping_data.get('__templates__', [])
 
-    if not placeholder_mappings or not excel_headers:
-        raise ValueError(f"The mapping '{mapping_name}' is incomplete. It must have headers and defined mappings.")
+    if not all([excel_headers, template_files]):
+        raise ValueError(f"The mapping '{mapping_name}' is incomplete. It must have headers and at least one template.")
 
     try:
-        pasted_values = data_text.strip().split('\t')
+        # --- NEW LOGIC TO PREVENT ERRORS ---
         
+        # 1. Get ALL placeholders from the associated template files.
+        template_paths = [get_template_path(t) for t in template_files]
+        all_placeholders = get_placeholders_from_templates(template_paths)
+
+        # 2. Parse the user's pasted data.
+        pasted_values = data_text.strip().split('\t')
         num_headers = len(excel_headers)
-        num_values = len(pasted_values)
+        if len(pasted_values) < num_headers:
+            pasted_values.extend([''] * (num_headers - len(pasted_values)))
+        data_row_dict = dict(zip(excel_headers, pasted_values[:num_headers]))
 
-        if num_values < num_headers:
-            pasted_values.extend([''] * (num_headers - num_values))
-        elif num_values > num_headers:
-            pasted_values = pasted_values[:num_headers]
+        # 3. Build the context, ensuring every placeholder has a value.
+        context = {'date': datetime.now().strftime("%Y-%m-%d")}
+        
+        # Define our RichText styles for different warnings
+        rt_no_data = RichText('[No data available]', bold=True, highlight='FFFF00') # Yellow
+        rt_no_mapping = RichText('[Placeholder has no mapping]', bold=True, highlight='FFC7CE') # Red
 
-        data_row_dict = dict(zip(excel_headers, pasted_values))
-
-        context = {}
-        rt = RichText('[No data available]', bold=True, highlight='FFFF00')
-
-        for placeholder, excel_column_name in placeholder_mappings.items():
-            value = data_row_dict.get(excel_column_name)
-            
-            if not value or value.isspace():
-                context[placeholder] = rt
+        for placeholder in all_placeholders:
+            # Check if the placeholder from the template has a mapping defined.
+            if placeholder in placeholder_mappings:
+                column_name = placeholder_mappings[placeholder]
+                value = data_row_dict.get(column_name)
+                # If the mapped column has no data, show the yellow warning.
+                if not value or value.isspace():
+                    context[placeholder] = rt_no_data
+                else:
+                    context[placeholder] = value
             else:
-                context[placeholder] = value
-            
+                # If the placeholder is not in the mapping at all, show the red warning.
+                context[placeholder] = rt_no_mapping
+        
         return context, mapping_data
 
     except Exception as e:
@@ -56,10 +70,7 @@ def generate_single_dynamic_document(context, template_filename):
 
     try:
         doc = DocxTemplate(template_path)
-        
-        # --- CORRECTED LINE ---
-        # The unnecessary 'jinja_env' parameter has been removed.
-        doc.render(context)
+        doc.render(context) # This will no longer raise an UndefinedError
         
         file_stream = BytesIO()
         doc.save(file_stream)
@@ -69,11 +80,13 @@ def generate_single_dynamic_document(context, template_filename):
         
         return file_stream, output_filename
     except Exception as e:
-        raise RuntimeError(f"An error occurred during document generation: {e}")
+        # Generic error for other potential issues during rendering.
+        raise RuntimeError(f"An error occurred while generating '{template_filename}': {e}")
+
 
 def generate_dynamic_zip_archive(context, mapping_data, mapping_name):
     """Generates a zip archive containing all documents from the mapping."""
-    # This function remains the same.
+    # This function does not need any changes.
     template_files = mapping_data.get('__templates__', [])
     if not template_files:
         raise ValueError("The mapping does not contain any associated templates.")
