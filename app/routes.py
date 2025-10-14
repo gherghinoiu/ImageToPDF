@@ -4,10 +4,13 @@ import os
 from flask import render_template, request, send_from_directory, flash, redirect, url_for, jsonify, send_file
 from app import app
 from datetime import datetime
-
+from app.mapping_logic import save_mapping, load_all_mappings, load_mapping, delete_mapping, get_placeholders_from_template
+from app.template_logic import save_template, load_all_templates, delete_template, get_template_path
+from app.dynamic_generator_logic import generate_dynamic_document
 # Import the document generator logic
 from .doc_generator_logic import generate_document_from_data
 from app.doc_generator_v2_logic import parse_excel_row_v2, encode_data, decode_data, generate_single_document_v2, generate_zip_archive_v2
+
 
 # --- Helper Function ---
 def allowed_file(filename):
@@ -197,3 +200,133 @@ def download_document_v2():
     except Exception as e:
         flash(f"Could not generate the document. Error: {e}", "danger")
         return redirect(url_for('doc_generator_v2'))
+
+# In app/routes.py, replace the manage_mappings function
+
+@app.route('/manage-mappings', methods=['GET', 'POST'])
+def manage_mappings():
+    all_templates = load_all_templates()
+    placeholders = []
+    selected_template = ""
+    excel_columns = []
+    edit_mapping_name = ""
+    current_mapping = None
+
+    if request.method == 'POST':
+        selected_template = request.form.get('selected_template')
+        mapping_name = request.form.get('mapping_name')
+        excel_headers_str = request.form.get('excel_headers')
+        action = request.form.get('action')
+
+        if excel_headers_str:
+            excel_columns = excel_headers_str.strip().split('\t')
+
+        if action == 'save':
+            if selected_template and mapping_name and excel_columns:
+                template_path = get_template_path(selected_template)
+                placeholders = get_placeholders_from_template(template_path)
+                
+                # This dictionary will hold the final saved mapping
+                new_mapping_data = {
+                    '__template__': selected_template,
+                    '__excel_headers__': excel_columns, # Save the full header list
+                    '__mappings__': {} # Store the actual placeholder mappings here
+                }
+                for p in placeholders:
+                    selected_col = request.form.get(f'placeholder_{p}')
+                    if selected_col:
+                        new_mapping_data['__mappings__'][p] = selected_col
+                
+                original_name = request.form.get('original_name')
+                if original_name and original_name != mapping_name:
+                    delete_mapping(original_name)
+
+                save_mapping(mapping_name, new_mapping_data)
+                return redirect(url_for('manage_mappings'))
+            else:
+                flash("Template, Mapping Name, and Headers are required to save.", "danger")
+
+    # Logic for GET request or page updates
+    edit_name = request.args.get('edit')
+    if edit_name:
+        current_mapping = load_mapping(edit_name)
+        if current_mapping:
+            edit_mapping_name = edit_name
+            selected_template = current_mapping.get('__template__')
+            excel_columns = current_mapping.get('__excel_headers__', [])
+            # Adjust to get mappings from the new structure
+            current_mapping = current_mapping.get('__mappings__', {})
+
+
+    if selected_template:
+        template_path = get_template_path(selected_template)
+        placeholders = get_placeholders_from_template(template_path)
+
+    return render_template('manage_mappings.html',
+                           mappings=load_all_mappings(),
+                           all_templates=all_templates,
+                           selected_template=selected_template,
+                           placeholders=placeholders,
+                           excel_columns=excel_columns,
+                           edit_mapping_name=edit_mapping_name,
+                           current_mapping=current_mapping)
+
+@app.route('/delete-mapping/<name>')
+def delete_mapping_route(name):
+    delete_mapping(name)
+    return redirect(url_for('manage_mappings'))
+
+# Add these two new routes to the end of app/routes.py
+
+@app.route('/manage-templates', methods=['GET', 'POST'])
+def manage_templates():
+    # This route handles uploading and listing custom templates.
+    if request.method == 'POST':
+        # Check if the post request has the file part
+        if 'template_file' not in request.files:
+            flash('No file part in the request.', 'danger')
+            return redirect(request.url)
+
+        file = request.files['template_file']
+        save_template(file) # The save_template function will handle success/error flashing
+        return redirect(url_for('manage_templates'))
+
+    # For a GET request, just load and display the list of templates
+    templates = load_all_templates()
+    return render_template('manage_templates.html', templates=templates)
+
+@app.route('/delete-template/<filename>')
+def delete_template_route(filename):
+    # This route handles deleting a template.
+    delete_template(filename)
+    return redirect(url_for('manage_templates'))
+
+@app.route('/dynamic-generator', methods=['GET', 'POST'])
+def dynamic_generator():
+    if request.method == 'POST':
+        # Get all three required fields from the form
+        mapping_name = request.form.get('mapping_name')
+        header_text = request.form.get('header_text')
+        data_text = request.form.get('data_text')
+
+        if not all([mapping_name, header_text, data_text]):
+            flash("Please fill out all fields.", "warning")
+            return redirect(url_for('dynamic_generator'))
+
+        # Call the logic function with all three arguments
+        file_stream, result = generate_dynamic_document(mapping_name, header_text, data_text)
+
+        if file_stream:
+            return send_file(
+                file_stream,
+                as_attachment=True,
+                download_name=result,
+                mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            )
+        else:
+            flash(result, 'danger')
+            return redirect(url_for('dynamic_generator'))
+
+    # The GET request part remains the same
+    all_mappings = load_all_mappings()
+    return render_template('dynamic_generator.html', all_mappings=all_mappings)

@@ -48,6 +48,17 @@
         <div class="text-center mt-2">
             <a href="{{ url_for('doc_generator_v2') }}" class="btn btn-success">Generate New Document Set (V2)</a>
         </div>
+        <div class="text-center mt-4">
+            <a href="{{ url_for('manage_mappings') }}" class="btn btn-secondary">Manage Mappings</a>
+        </div>
+        <div class="text-center mt-4">
+            <hr>
+            <a href="{{ url_for('manage_templates') }}" class="btn btn-dark">Platform Settings: Manage Templates</a>
+        </div>
+        <div class="text-center mt-4">
+            <a href="{{ url_for('dynamic_generator') }}" class="btn btn-lg btn-success">Start Dynamic Document Generator</a>
+            <hr>
+        </div>
     </div>
 </body>
 </html>

@@ -1,0 +1,38 @@
+{
+    "__template__": "template.docx",
+    "__excel_headers__": [
+        "C9",
+        "C9",
+        "Reforma/ Investitia",
+        "Beneficiar",
+        "CF",
+        "Nr contract finantare",
+        "Responsabil financiar",
+        "Biblioraft",
+        "CUI beneficiar",
+        "Cerere de transfer avans/ rest de plata/ distincta/ raport de cheltuieli",
+        "Nr./data inregistrare MCID/ANC cerere de transfer avans/ rest de plata/ distincita/ raport de cheltuieli",
+        "Luna platii/autorizarii (autorizarii raportului)",
+        "Data platii conform extras de cont",
+        "Nr. OP",
+        "Data OP",
+        "\"Articol bugetar \r\nFINANTARE PNRR\"",
+        "\"Articol bugetar \r\nTVA\"",
+        "Valoare totala solicitata de beneficiar",
+        "Finantare PNRR",
+        "TVA aferent finantare PNRR",
+        "Valoare totala acceptata la plata de CRI",
+        "Finantare PNRR",
+        "TVA aferent finantare PNRR",
+        "Tip procedura achizitie daca este cazul pentru R1 si R2",
+        "Observatii",
+        "Cofinantare"
+    ],
+    "__mappings__": {
+        "beneficiar": "Beneficiar",
+        "finantare_pnrr_acceptata": "Finantare PNRR",
+        "responsabil_financiar": "Responsabil financiar",
+        "tva_pnrr_acceptat": "TVA aferent finantare PNRR",
+        "val_totala_acceptata": "Valoare totala acceptata la plata de CRI"
+    }
+}
