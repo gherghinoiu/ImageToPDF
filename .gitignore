@@ -4,6 +4,7 @@
 /mappings/
 /processed/
 /processed_docx/
+/user_templates/
 __pycache__/
 *.pyc
 
