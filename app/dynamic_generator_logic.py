@@ -1,77 +1,93 @@
+# app/dynamic_generator_logic.py
 import os
 from io import BytesIO
-from docxtpl import DocxTemplate
-from flask import flash
-
-# We need to import the logic from our other new modules
+import zipfile
+from docxtpl import DocxTemplate, RichText
 from .mapping_logic import load_mapping
 from .template_logic import get_template_path
 
-
-def generate_dynamic_document(mapping_name, header_text, data_text):
-    """
-    Generates a .docx file using a saved mapping, a pasted header row, and a pasted data row.
-    This version is robust against missing trailing data columns.
-    """
-    # 1. Load the mapping which tells us {placeholder: excel_column_name}
+def _prepare_context(mapping_name, data_text):
+    """Helper function to parse data and build the template context."""
+    # This function remains the same as the previous version.
     mapping_data = load_mapping(mapping_name)
     if not mapping_data:
-        return None, f"Mapping '{mapping_name}' could not be found."
+        raise ValueError(f"Mapping '{mapping_name}' could not be found.")
 
     placeholder_mappings = mapping_data.get('__mappings__')
-    if not placeholder_mappings:
-        return None, f"The mapping '{mapping_name}' is incomplete."
+    excel_headers = mapping_data.get('__excel_headers__')
 
-    # 2. Get the associated template file
-    template_filename = mapping_data.get('__template__')
-    if not template_filename:
-        return None, "The mapping is not linked to a template."
-        
-    template_path = get_template_path(template_filename)
-    if not os.path.exists(template_path):
-        return None, f"The required template '{template_filename}' could not be found."
+    if not placeholder_mappings or not excel_headers:
+        raise ValueError(f"The mapping '{mapping_name}' is incomplete. It must have headers and defined mappings.")
 
-    # 3. Use the pasted header row to correctly interpret the pasted data row
     try:
-        pasted_headers = header_text.strip().split('\t')
         pasted_values = data_text.strip().split('\t')
         
-        # --- NEW ROBUSTNESS LOGIC ---
-        num_headers = len(pasted_headers)
+        num_headers = len(excel_headers)
         num_values = len(pasted_values)
 
-        # If data row is shorter (due to empty trailing cells), pad it with placeholders.
         if num_values < num_headers:
-            pasted_values.extend(['[Data not available]'] * (num_headers - num_values))
-        # If data row is somehow longer, truncate it to match the header length.
+            pasted_values.extend([''] * (num_headers - num_values))
         elif num_values > num_headers:
             pasted_values = pasted_values[:num_headers]
-        # --- END OF NEW LOGIC ---
 
-        # Create a dictionary mapping the actual headers to their values: {header: value}
-        data_row_dict = dict(zip(pasted_headers, pasted_values))
+        data_row_dict = dict(zip(excel_headers, pasted_values))
 
-        # 4. Build the final context for the template
         context = {}
-        for placeholder, excel_column_name in placeholder_mappings.items():
-            # Use the mapped column name to look up the correct value from the data
-            value = data_row_dict.get(excel_column_name, f"'{excel_column_name}' NOT FOUND")
-            context[placeholder] = value
-            
-    except Exception as e:
-        return None, f"Error parsing your pasted data: {e}"
+        rt = RichText('[No data available]', bold=True, highlight='FFFF00')
 
-    # 5. Render the document
+        for placeholder, excel_column_name in placeholder_mappings.items():
+            value = data_row_dict.get(excel_column_name)
+            
+            if not value or value.isspace():
+                context[placeholder] = rt
+            else:
+                context[placeholder] = value
+            
+        return context, mapping_data
+
+    except Exception as e:
+        raise ValueError(f"Error preparing context: {e}")
+
+def generate_single_dynamic_document(context, template_filename):
+    """Generates a single .docx file from a given template and context."""
+    template_path = get_template_path(template_filename)
+    if not os.path.exists(template_path):
+        raise FileNotFoundError(f"The required template '{template_filename}' could not be found.")
+
     try:
         doc = DocxTemplate(template_path)
+        
+        # --- CORRECTED LINE ---
+        # The unnecessary 'jinja_env' parameter has been removed.
         doc.render(context)
         
         file_stream = BytesIO()
         doc.save(file_stream)
         file_stream.seek(0)
         
-        output_filename = f"Generated_{mapping_name}.docx"
+        output_filename = f"Generated_{os.path.splitext(template_filename)[0]}.docx"
         
         return file_stream, output_filename
     except Exception as e:
-        return None, f"An error occurred during document generation: {e}"
+        raise RuntimeError(f"An error occurred during document generation: {e}")
+
+def generate_dynamic_zip_archive(context, mapping_data, mapping_name):
+    """Generates a zip archive containing all documents from the mapping."""
+    # This function remains the same.
+    template_files = mapping_data.get('__templates__', [])
+    if not template_files:
+        raise ValueError("The mapping does not contain any associated templates.")
+
+    zip_stream = BytesIO()
+    with zipfile.ZipFile(zip_stream, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for template_filename in template_files:
+            try:
+                doc_stream, filename = generate_single_dynamic_document(context, template_filename)
+                zf.writestr(filename, doc_stream.getvalue())
+            except Exception as e:
+                print(f"Could not generate {template_filename}: {e}")
+                zf.writestr(f"ERROR_{filename}.txt", f"Could not generate this file. Error: {e}")
+
+    zip_stream.seek(0)
+    output_filename = f"Document_Archive_{mapping_name}.zip"
+    return zip_stream, output_filename

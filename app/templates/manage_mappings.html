@@ -46,23 +46,22 @@
 
         <div class="card mt-4">
             <div class="card-header">
-                <h4>{% if edit_mapping_name %}Edit Mapping{% else %}Create New Mapping{% endif %}</h4>
+                <h4>{% if edit_mapping_name %}Edit Mapping: {{ edit_mapping_name }}{% else %}Create New Mapping{% endif %}</h4>
             </div>
             <div class="card-body">
                 <form method="post">
                     <input type="hidden" name="original_name" value="{{ edit_mapping_name or '' }}">
 
                     <div class="mb-3">
-                        <label for="template_select" class="form-label"><strong>Step 1: Select a Template</strong></label>
-                        <select class="form-select" id="template_select" name="selected_template" onchange="this.form.submit()">
-                            <option value="">-- Choose a .docx template --</option>
+                        <label for="template_select" class="form-label"><strong>Step 1: Select Template(s)</strong> (Hold Ctrl/Cmd to select multiple)</label>
+                        <select class="form-select" id="template_select" name="selected_templates" onchange="this.form.submit()" multiple size="5">
                             {% for tpl in all_templates %}
-                                <option value="{{ tpl }}" {% if tpl == selected_template %}selected{% endif %}>{{ tpl }}</option>
+                                <option value="{{ tpl }}" {% if tpl in selected_templates %}selected{% endif %}>{{ tpl }}</option>
                             {% endfor %}
                         </select>
                     </div>
 
-                    {% if selected_template %}
+                    {% if selected_templates %}
                         <hr>
                         <div class="mb-3">
                             <label for="mapping_name" class="form-label"><strong>Step 2: Give Your Mapping a Name</strong></label>
@@ -71,13 +70,14 @@
                         
                         <div class="mb-3">
                             <label for="excel_headers" class="form-label"><strong>Step 3: Paste Excel Header Row</strong></label>
-                            <textarea class="form-control" name="excel_headers" rows="3">{{ excel_columns | join('\t') if excel_columns }}</textarea>
-                             <button type="submit" name="action" value="parse_headers" class="btn btn-secondary mt-2">Parse Headers</button>
+                            <textarea class="form-control" name="excel_headers" rows="3" placeholder="Paste the full header row from your Excel file here...">{{ excel_columns | join('\t') if excel_columns }}</textarea>
+                             <button type="submit" name="action" value="parse_headers" class="btn btn-secondary mt-2">Parse Headers & Refresh</button>
                         </div>
 
                         {% if excel_columns and placeholders %}
                             <hr>
                             <h5 class="mb-3"><strong>Step 4: Match Placeholders to Columns</strong></h5>
+                            <p class="text-muted">The placeholders below are collected from all selected templates.</p>
                             <div class="row">
                                 {% for placeholder in placeholders %}
                                 <div class="col-12">
@@ -93,7 +93,7 @@
                                 </div>
                                 {% endfor %}
                             </div>
-                            <button type="submit" name="action" value="save" class="btn btn-primary mt-3">Save Mapping</button>
+                            <button type="submit" name="action" value="save" class="btn btn-primary mt-3 w-100">Save Mapping</button>
                         {% endif %}
                     {% endif %}
                 </form>

@@ -4,13 +4,11 @@ import os
 from flask import render_template, request, send_from_directory, flash, redirect, url_for, jsonify, send_file
 from app import app
 from datetime import datetime
-from app.mapping_logic import save_mapping, load_all_mappings, load_mapping, delete_mapping, get_placeholders_from_template
+from app.mapping_logic import save_mapping, load_all_mappings, load_mapping, delete_mapping, get_placeholders_from_templates
 from app.template_logic import save_template, load_all_templates, delete_template, get_template_path
-from app.dynamic_generator_logic import generate_dynamic_document
-# Import the document generator logic
+from app.dynamic_generator_logic import _prepare_context, generate_single_dynamic_document, generate_dynamic_zip_archive
 from .doc_generator_logic import generate_document_from_data
 from app.doc_generator_v2_logic import parse_excel_row_v2, encode_data, decode_data, generate_single_document_v2, generate_zip_archive_v2
-
 
 # --- Helper Function ---
 def allowed_file(filename):
@@ -207,13 +205,14 @@ def download_document_v2():
 def manage_mappings():
     all_templates = load_all_templates()
     placeholders = []
-    selected_template = ""
+    selected_templates = [] # <-- Changed to a list
     excel_columns = []
     edit_mapping_name = ""
     current_mapping = None
 
     if request.method == 'POST':
-        selected_template = request.form.get('selected_template')
+        # --- MODIFIED: Get a list of templates ---
+        selected_templates = request.form.getlist('selected_templates')
         mapping_name = request.form.get('mapping_name')
         excel_headers_str = request.form.get('excel_headers')
         action = request.form.get('action')
@@ -222,16 +221,18 @@ def manage_mappings():
             excel_columns = excel_headers_str.strip().split('\t')
 
         if action == 'save':
-            if selected_template and mapping_name and excel_columns:
-                template_path = get_template_path(selected_template)
-                placeholders = get_placeholders_from_template(template_path)
-                
-                # This dictionary will hold the final saved mapping
+            if selected_templates and mapping_name and excel_columns:
+                # --- MODIFIED: Store a list of templates ---
                 new_mapping_data = {
-                    '__template__': selected_template,
-                    '__excel_headers__': excel_columns, # Save the full header list
-                    '__mappings__': {} # Store the actual placeholder mappings here
+                    '__templates__': selected_templates,
+                    '__excel_headers__': excel_columns,
+                    '__mappings__': {}
                 }
+                
+                # We need to get placeholders to know what to save
+                template_paths = [get_template_path(t) for t in selected_templates]
+                placeholders = get_placeholders_from_templates(template_paths)
+
                 for p in placeholders:
                     selected_col = request.form.get(f'placeholder_{p}')
                     if selected_col:
@@ -244,28 +245,28 @@ def manage_mappings():
                 save_mapping(mapping_name, new_mapping_data)
                 return redirect(url_for('manage_mappings'))
             else:
-                flash("Template, Mapping Name, and Headers are required to save.", "danger")
+                flash("Template(s), Mapping Name, and Headers are required to save.", "danger")
 
     # Logic for GET request or page updates
     edit_name = request.args.get('edit')
     if edit_name:
-        current_mapping = load_mapping(edit_name)
-        if current_mapping:
+        loaded_map = load_mapping(edit_name)
+        if loaded_map:
             edit_mapping_name = edit_name
-            selected_template = current_mapping.get('__template__')
-            excel_columns = current_mapping.get('__excel_headers__', [])
-            # Adjust to get mappings from the new structure
-            current_mapping = current_mapping.get('__mappings__', {})
+            # --- MODIFIED: Load a list of templates ---
+            selected_templates = loaded_map.get('__templates__', [])
+            excel_columns = loaded_map.get('__excel_headers__', [])
+            current_mapping = loaded_map.get('__mappings__', {})
 
-
-    if selected_template:
-        template_path = get_template_path(selected_template)
-        placeholders = get_placeholders_from_template(template_path)
+    if selected_templates:
+        template_paths = [get_template_path(t) for t in selected_templates]
+        # --- MODIFIED: Use the new function name ---
+        placeholders = get_placeholders_from_templates(template_paths)
 
     return render_template('manage_mappings.html',
                            mappings=load_all_mappings(),
                            all_templates=all_templates,
-                           selected_template=selected_template,
+                           selected_templates=selected_templates, # <-- Pass the list
                            placeholders=placeholders,
                            excel_columns=excel_columns,
                            edit_mapping_name=edit_mapping_name,
@@ -304,29 +305,69 @@ def delete_template_route(filename):
 @app.route('/dynamic-generator', methods=['GET', 'POST'])
 def dynamic_generator():
     if request.method == 'POST':
-        # Get all three required fields from the form
         mapping_name = request.form.get('mapping_name')
-        header_text = request.form.get('header_text')
         data_text = request.form.get('data_text')
 
-        if not all([mapping_name, header_text, data_text]):
-            flash("Please fill out all fields.", "warning")
+        if not all([mapping_name, data_text]):
+            flash("Please select a mapping and paste your data row.", "warning")
             return redirect(url_for('dynamic_generator'))
 
-        # Call the logic function with all three arguments
-        file_stream, result = generate_dynamic_document(mapping_name, header_text, data_text)
+        try:
+            # --- MODIFIED: We no longer prepare the context here. ---
+            # We just need to load the mapping to get the template list for the UI.
+            mapping_data = load_mapping(mapping_name)
+            if not mapping_data:
+                raise ValueError(f"Mapping '{mapping_name}' could not be found.")
+            
+            # --- MODIFIED: Encode the RAW inputs instead of the context ---
+            raw_data = {'mapping_name': mapping_name, 'data_text': data_text}
+            encoded_data = encode_data(raw_data)
+            
+            templates = mapping_data.get('__templates__', [])
 
-        if file_stream:
-            return send_file(
-                file_stream,
-                as_attachment=True,
-                download_name=result,
-                mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-            )
-        else:
-            flash(result, 'danger')
+            return render_template('dynamic_generator.html',
+                                   all_mappings=load_all_mappings(),
+                                   mapping_name=mapping_name,
+                                   data_text=data_text,
+                                   processed=True,
+                                   encoded_data=encoded_data, # <-- Pass encoded raw data
+                                   templates=templates)
+        except (ValueError, FileNotFoundError, RuntimeError) as e:
+            flash(str(e), 'danger')
             return redirect(url_for('dynamic_generator'))
 
-    # The GET request part remains the same
     all_mappings = load_all_mappings()
     return render_template('dynamic_generator.html', all_mappings=all_mappings)
+
+
+@app.route('/download-dynamic-document', methods=['POST'])
+def download_dynamic_document():
+    try:
+        # --- MODIFIED: The form now sends encoded_data ---
+        encoded_data = request.form.get('encoded_data')
+        doc_type = request.form.get('doc_type') 
+
+        # --- MODIFIED: Decode the raw data and prepare the context here ---
+        raw_data = decode_data(encoded_data)
+        mapping_name = raw_data['mapping_name']
+        data_text = raw_data['data_text']
+        
+        # Now we build the context, including RichText objects, just before rendering
+        context, mapping_data = _prepare_context(mapping_name, data_text)
+
+        if doc_type == "all":
+            file_stream, filename = generate_dynamic_zip_archive(context, mapping_data, mapping_name)
+            mimetype = 'application/zip'
+        else:
+            file_stream, filename = generate_single_dynamic_document(context, doc_type)
+            mimetype = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+        return send_file(
+            file_stream,
+            as_attachment=True,
+            download_name=filename,
+            mimetype=mimetype
+        )
+    except Exception as e:
+        flash(f"Could not generate the document(s). Error: {e}", "danger")
+        return redirect(url_for('dynamic_generator'))
