@@ -1,10 +1,10 @@
 Flask
-ocrmypdf
-celery
-redis
+#ocrmypdf
+#celery
+#redis
 pypdf
 python-docx
 openpyxl
 docxtpl
-selenium
-webdriver-manager
+#selenium
+#webdriver-manager

@@ -1,7 +1,7 @@
 # app/routes.py
 
 import os
-from flask import render_template, request, send_from_directory, flash, redirect, url_for, jsonify, send_file
+from flask import session, render_template, request, send_from_directory, flash, redirect, url_for, jsonify, send_file
 from app import app
 from datetime import datetime
 from app.mapping_logic import save_mapping, load_all_mappings, load_mapping, delete_mapping, get_placeholders_from_templates
@@ -9,6 +9,7 @@ from app.template_logic import save_template, load_all_templates, delete_templat
 from app.dynamic_generator_logic import _prepare_context, generate_single_dynamic_document, generate_dynamic_zip_archive
 from .doc_generator_logic import generate_document_from_data
 from app.doc_generator_v2_logic import parse_excel_row_v2, encode_data, decode_data, generate_single_document_v2, generate_zip_archive_v2
+import traceback
 
 # --- Helper Function ---
 def allowed_file(filename):
@@ -307,35 +308,51 @@ def dynamic_generator():
     if request.method == 'POST':
         mapping_name = request.form.get('mapping_name')
         data_text = request.form.get('data_text')
-
+        
         if not all([mapping_name, data_text]):
             flash("Please select a mapping and paste your data row.", "warning")
             return redirect(url_for('dynamic_generator'))
-
+        
         try:
-            # --- MODIFIED: We no longer prepare the context here. ---
-            # We just need to load the mapping to get the template list for the UI.
+            # Load mapping to verify it exists and get templates
             mapping_data = load_mapping(mapping_name)
             if not mapping_data:
                 raise ValueError(f"Mapping '{mapping_name}' could not be found.")
             
-            # --- MODIFIED: Encode the RAW inputs instead of the context ---
-            raw_data = {'mapping_name': mapping_name, 'data_text': data_text}
-            encoded_data = encode_data(raw_data)
+            # Store RAW data in session instead of encoding (better for debugging)
+            from flask import session
+            session['mapping_name'] = mapping_name
+            session['data_text'] = data_text
             
             templates = mapping_data.get('__templates__', [])
-
+            
+            # Verify templates exist
+            missing_templates = []
+            for tmpl in templates:
+                tmpl_path = get_template_path(tmpl)
+                if not os.path.exists(tmpl_path):
+                    missing_templates.append(f"{tmpl} (expected at: {tmpl_path})")
+            
+            if missing_templates:
+                flash(f"ERROR: Missing template files: {', '.join(missing_templates)}", "danger")
+                return render_template('dynamic_generator.html',
+                                     all_mappings=load_all_mappings(),
+                                     mapping_name=mapping_name,
+                                     data_text=data_text)
+            
             return render_template('dynamic_generator.html',
-                                   all_mappings=load_all_mappings(),
-                                   mapping_name=mapping_name,
-                                   data_text=data_text,
-                                   processed=True,
-                                   encoded_data=encoded_data, # <-- Pass encoded raw data
-                                   templates=templates)
-        except (ValueError, FileNotFoundError, RuntimeError) as e:
-            flash(str(e), 'danger')
+                                 all_mappings=load_all_mappings(),
+                                 mapping_name=mapping_name,
+                                 data_text=data_text,
+                                 processed=True,
+                                 templates=templates)
+                                 
+        except Exception as e:
+            flash(f"ERROR: {str(e)}", 'danger')
+            print(f"ERROR in dynamic_generator: {str(e)}")
+            print(traceback.format_exc())
             return redirect(url_for('dynamic_generator'))
-
+    
     all_mappings = load_all_mappings()
     return render_template('dynamic_generator.html', all_mappings=all_mappings)
 
@@ -343,31 +360,46 @@ def dynamic_generator():
 @app.route('/download-dynamic-document', methods=['POST'])
 def download_dynamic_document():
     try:
-        # --- MODIFIED: The form now sends encoded_data ---
-        encoded_data = request.form.get('encoded_data')
-        doc_type = request.form.get('doc_type') 
-
-        # --- MODIFIED: Decode the raw data and prepare the context here ---
-        raw_data = decode_data(encoded_data)
-        mapping_name = raw_data['mapping_name']
-        data_text = raw_data['data_text']
+        from flask import session
         
-        # Now we build the context, including RichText objects, just before rendering
+        # Get data from session
+        mapping_name = session.get('mapping_name')
+        data_text = session.get('data_text')
+        doc_type = request.form.get('doc_type')
+        
+        if not all([mapping_name, data_text]):
+            flash("Session expired. Please process your data again.", "warning")
+            return redirect(url_for('dynamic_generator'))
+        
+        print(f"\n=== DOWNLOAD REQUEST ===")
+        print(f"Mapping: {mapping_name}")
+        print(f"Doc type: {doc_type}")
+        print(f"Data length: {len(data_text)} characters")
+        
+        # Prepare context NOW (not encoded)
         context, mapping_data = _prepare_context(mapping_name, data_text)
-
+        
+        print(f"Context prepared with {len(context)} keys")
+        
         if doc_type == "all":
             file_stream, filename = generate_dynamic_zip_archive(context, mapping_data, mapping_name)
             mimetype = 'application/zip'
         else:
             file_stream, filename = generate_single_dynamic_document(context, doc_type)
             mimetype = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-
+        
+        print(f"Generated file: {filename}")
+        
         return send_file(
             file_stream,
             as_attachment=True,
             download_name=filename,
             mimetype=mimetype
         )
+        
     except Exception as e:
-        flash(f"Could not generate the document(s). Error: {e}", "danger")
+        error_msg = f"Could not generate document(s). Error: {str(e)}"
+        flash(error_msg, "danger")
+        print(f"ERROR in download_dynamic_document: {error_msg}")
+        print(traceback.format_exc())
         return redirect(url_for('dynamic_generator'))
